@@ -1,0 +1,199 @@
+// prisma/schema.prisma (updated with missing tables)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model MarketSnapshot {
+  id               String   @id @default(cuid())
+  symbol           String
+  expiry           DateTime
+  timestamp        DateTime
+  underlyingPrice  Float
+  regime           String?
+  regimeConfidence Float?
+  options          OptionData[]
+  theories         TheoryScore[]
+  confluence       Confluence?
+  
+  @@index([symbol, timestamp])
+  @@index([expiry])
+  @@index([regime])
+  @@map("market_snapshots") // Custom table name
+}
+
+model OptionData {
+  id           String   @id @default(cuid())
+  snapshotId   String
+  strike       String   // Changed to String for Dhan API compatibility
+  type         String   // "CE" or "PE" (Indian market convention)
+  ltp          Float
+  bid          Float
+  ask          Float
+  spread       Float
+  volume       Int
+  volumeChange Int
+  openInterest Int
+  oiChange     Int
+  impliedVol   Float
+  delta        Float
+  gamma        Float
+  theta        Float
+  vega         Float
+  liquidityScore Float
+  isATM        Boolean
+  distanceFromATM Float
+  snapshot     MarketSnapshot @relation(fields: [snapshotId], references: [id])
+  
+  @@index([snapshotId, strike])
+  @@index([impliedVol])
+  @@index([openInterest])
+  @@map("option_data") // Custom table name
+}
+
+model TheoryScore {
+  id            String   @id @default(cuid())
+  symbol        String
+  timestamp     DateTime
+  theoryType    String   // "ivExpansion", "oiCompression", "premiumAbsorption", "strikeMagnet"
+  score         Float    // 0-100
+  isValid       Boolean
+  explanation   Json
+  snapshotId    String?
+  snapshot      MarketSnapshot? @relation(fields: [snapshotId], references: [id])
+  
+  @@index([symbol, timestamp, theoryType])
+  @@index([isValid])
+  @@map("theory_scores") // Custom table name
+}
+
+model Confluence {
+  id            String   @id @default(cuid())
+  symbol        String
+  timestamp     DateTime
+  score         Float    // 0-100
+  theories      Json     // Array of theory scores and breakdown
+  isValid       Boolean
+  explanation   Json
+  snapshotId    String?
+  snapshot      MarketSnapshot? @relation(fields: [snapshotId], references: [id])
+  
+  @@index([symbol, timestamp])
+  @@index([isValid])
+  @@map("confluence_scores") // Custom table name
+}
+
+model Trade {
+  id                    String   @id @default(cuid())
+  symbol                String
+  timestamp             DateTime
+  entryTime             DateTime
+  exitTime              DateTime?
+  status                String   // "pending", "open", "closed", "cancelled"
+  type                  String   // "CE", "PE", or "spread"
+  strikes               Json     // Array of strike prices (as strings)
+  expiry                DateTime
+  entryPrice            Float
+  exitPrice             Float?
+  quantity              Int
+  confluenceScore       Float
+  regimeAtEntry         String
+  theoriesAtEntry       Json     // Theory scores at entry
+  expectedRisk          Float
+  expectedReward        Float
+  actualRisk            Float?
+  actualReward          Float?
+  riskRewardRatio       Float
+  entryReason           Json
+  exitReason            Json?
+  brokerOrderId         String?
+  brokerExitOrderId     String?
+  snapshotIdEntry       String?  // Reference to entry snapshot
+  snapshotIdExit        String?  // Reference to exit snapshot
+  tradeIntent           TradeIntent?
+  
+  @@index([symbol, timestamp])
+  @@index([status])
+  @@index([expiry])
+  @@map("trades") // Custom table name
+}
+
+model TradeIntent {
+  id                    String   @id @default(cuid())
+  tradeId               String   @unique
+  regime                String
+  allowedTheories       Json     // Array of allowed theories
+  theoryScores          Json     // Theory scores at entry
+  confluenceScore       Float
+  expectedIVMove        Float
+  expectedHoldTime      Int      // In days
+  expectedRR            Float
+  timestamp             DateTime
+  trade                 Trade     @relation(fields: [tradeId], references: [id])
+  
+  @@index([tradeId])
+  @@index([timestamp])
+  @@map("trade_intents") // Custom table name
+}
+
+model SystemState {
+  id        String   @id @default(cuid())
+  state     Json     // System state object
+  timestamp DateTime
+  
+  @@map("system_states") // Custom table name
+}
+
+model RiskSnapshot {
+  id                String   @id @default(cuid())
+  timestamp         DateTime
+  totalExposure     Float
+  maxDrawdown       Float
+  dailyPnL          Float
+  openPositions     Int
+  riskMode          String   // "NORMAL", "DEFENSIVE", "EMERGENCY"
+  
+  @@index([timestamp])
+  @@map("risk_snapshots") // Custom table name
+}
+
+model RejectedTradeLog {
+  id          String   @id @default(cuid())
+  symbol      String
+  timestamp   DateTime
+  reason      String
+  confluence  Json
+  regime      String
+  theories    Json
+  
+  @@index([symbol, timestamp])
+  @@index([reason])
+  @@map("rejected_trades") // Custom table name
+}
+
+model SystemAnalytics {
+  id                String   @id @default(cuid())
+  timestamp         DateTime
+  metric            String   // "theoryPerformance", "regimeStats", "timeStats", etc.
+  data              Json     // Flexible data structure for different analytics
+  
+  @@index([timestamp, metric])
+  @@map("system_analytics") // Custom table name
+}
+
+model ExpiryList {
+  id            String   @id @default(cuid())
+  symbol        String
+  segment       String   // "IDX_I" for index options
+  expiries      Json     // Array of expiry dates
+  lastUpdated   DateTime
+  
+  @@unique([symbol, segment])
+  @@index([symbol])
+  @@map("expiry_lists") // Custom table name
+}
